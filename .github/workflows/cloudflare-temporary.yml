@@ -1,0 +1,65 @@
+name: Cloudflare temporary deployment
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - DEPLOY_NOW
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Unpack application
+        run: base64 -d bundle.tgz.b64 | tar xz
+      - name: Deploy privately to a temporary Cloudflare account
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@latest deploy --temporary > "$RUNNER_TEMP/deploy.log" 2>&1
+          npx --yes wrangler@latest d1 migrations apply DB --remote > "$RUNNER_TEMP/migrate.log" 2>&1
+          perl -pe 's/\e\[[0-9;]*[mK]//g' "$RUNNER_TEMP/deploy.log" > "$RUNNER_TEMP/deploy.clean"
+          WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.clean" | tail -n 1)"
+          CLAIM_URL="$(grep -Eo 'https://dash\.cloudflare\.com/claim-preview\?claimToken=[^[:space:]]+' "$RUNNER_TEMP/deploy.clean" | head -n 1)"
+          test -n "$WORKER_URL"
+          test -n "$CLAIM_URL"
+          cat > "$RUNNER_TEMP/public.pem" <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyWXp4X9pJYXhWPHXOEec
+          srG6ZsY9X9JeceQeiKdRY7fmI2qi62/5u3fTkwOee+QKLiELKavllQiP1lGgUxEq
+          1GHakLJMz7qM6ahGLGgoO8t0qjXY1AyprHzFQYp1krLv8l94NP8BShppegu3qD+Y
+          3P9fO5fdMl5vAGezwuvVj0UogLRdibDW8RtnZdKEinKPAkQN9AfcJSwflNws1f6Y
+          fpQ0dFZ//c/tB7JQ5QHAbbHq4656G7CNu5yNsyYxzQCdnM5q4ZB7t4sjZV8zlZOK
+          vBMvqvLBNMxjDjL0sQ0uGMMtbg+6xD/qYmfbSCtVg9CbBtZDVfh0XiaedniDKaAK
+          DwIDAQAB
+          -----END PUBLIC KEY-----
+          KEY
+          CIPHER="$(printf '%s' "$CLAIM_URL" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/public.pem" -pkeyopt rsa_padding_mode:oaep | base64 -w0)"
+          python - "$WORKER_URL" "$CIPHER" <<'PY'
+          import json, sys, datetime
+          data = {
+              "status": "ready",
+              "worker_url": sys.argv[1],
+              "encrypted_claim_url": sys.argv[2],
+              "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
+          }
+          with open("deployment-result.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
+          rm -f "$RUNNER_TEMP/deploy.log" "$RUNNER_TEMP/deploy.clean" "$RUNNER_TEMP/migrate.log" "$RUNNER_TEMP/public.pem"
+      - name: Save encrypted deployment result
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add deployment-result.json
+          git commit -m "记录临时 Cloudflare 部署结果"
+          git push
