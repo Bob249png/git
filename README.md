@@ -6,39 +6,42 @@
 
 ## 功能
 
-- 匿名提问、回答、评论
+- 匿名提问、回答和评论
 - 热门、最新、等你回答
 - 搜索与话题标签
-- 赞同、反对、举报、自删
-- 算术安全校验与发布频率限制
-- 内容待审与管理后台
-- 手机和电脑响应式适配
+- 赞同、反对、举报和发布者自删
+- 发布频率限制
+- 手机与电脑响应式适配
 - D1 云数据库，所有访客共享数据
+- 无演示帖子，首次上线为空白社区
 
 ## 一键部署
 
-点击上方 **Deploy to Cloudflare**，登录 Cloudflare 后确认创建项目。Cloudflare 会从本仓库构建 Worker，并按照 `wrangler.jsonc` 自动创建和绑定 D1 数据库。
+点击上方 **Deploy to Cloudflare**，登录 Cloudflare 并确认项目设置。构建过程会自动：
 
-也可以在 Cloudflare 控制台选择 **Workers & Pages → Create application → Import a repository**，选择本仓库，部署命令保持：
+1. 解包 Workers 应用代码；
+2. 创建并绑定 D1 数据库；
+3. 部署 Worker 和静态网页；
+4. 执行数据库迁移建表。
 
-```bash
-npx wrangler deploy
+Cloudflare 页面中保留仓库预设的部署命令 `npm run deploy`，不要改成静态站点部署。
+
+部署完成后，Cloudflare 会显示一个类似下面的公网地址：
+
+```text
+https://wuming-wenda.<你的-workers子域>.workers.dev
 ```
-
-部署后访问：
-
-- 社区：Worker 的 `workers.dev` 地址
-- 后台：`workers.dev` 地址后加 `/admin`
-
-管理员口令请妥善保存，不要提交到公开仓库。
 
 ## 本地开发
 
+仓库中的 `bundle.tgz.b64` 是完整应用部署包。解包后执行：
+
 ```bash
+base64 -d bundle.tgz.b64 | tar xz
 npm install
 npm run dev
 ```
 
 ## 数据说明
 
-首次请求时会自动建表；项目不包含演示帖子，网站从空白数据开始。
+提问、回答、评论、投票和举报均保存到 Cloudflare D1；删除密钥只保存在发布者浏览器中。清除浏览器数据后，可能无法继续删除此前发布的内容。
