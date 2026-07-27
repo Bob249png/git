@@ -1,0 +1,11 @@
+{
+  "name": "wuming-wenda-deployer",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "deploy": "base64 -d bundle.tgz.b64 | tar xz && wrangler deploy && wrangler d1 migrations apply DB --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  }
+}
